@@ -12,6 +12,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
+using Logistics.Web.Api;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -145,6 +146,8 @@ app.MapGet("/api/v1/me", async (ClaimsPrincipal principal, AccessResolver resolv
     });
 }).RequireAuthorization();
 
+app.MapMasterData();
+app.MapAdministration();
 app.Run();
 
 public sealed class DatabaseSettings
