@@ -226,12 +226,13 @@ public static class MasterDataEndpoints
 
     // ------------------------------------------------------------------ vehicles
 
-    private static IQueryable<VehicleDto> VehicleQuery(LogisticsDbContext db, List<Guid> siteIds, Guid? siteId, bool? active)
+    private static IQueryable<VehicleDto> VehicleQuery(LogisticsDbContext db, List<Guid> siteIds, Guid? siteId, bool? active, Guid? id = null)
     {
         // The scope is part of the query itself: rows outside the caller's sites are never read.
         var q = db.Vehicles.AsNoTracking().Where(v => siteIds.Contains(v.SiteId));
         if (siteId is Guid sid) q = q.Where(v => v.SiteId == sid);
         if (active is bool a) q = q.Where(v => v.IsActive == a);
+        if (id is Guid vid) q = q.Where(v => v.Id == vid);   // filter BEFORE projecting to the DTO
         return from v in q
                join s in db.Sites on v.SiteId equals s.Id
                orderby s.Code, v.Code
@@ -282,7 +283,7 @@ public static class MasterDataEndpoints
         var denied = access.Gate(v.OrganizationId, v.SiteId, Policy.ReadRoles);
         if (denied is not null) return denied;
 
-        return Results.Ok(await VehicleQuery(db, new List<Guid> { v.SiteId }, null, null).FirstAsync(x => x.Id == id, ct));
+        return Results.Ok(await VehicleQuery(db, new List<Guid> { v.SiteId }, null, null, id).FirstAsync(ct));
     }
 
     private static async Task<IResult> PostVehicle(VehicleCreate body, ClaimsPrincipal user, AccessResolver resolver,
@@ -317,7 +318,7 @@ public static class MasterDataEndpoints
         var failed = await Saving.TrySaveAsync(db, ct);
         if (failed is not null) return failed;
 
-        var dto = await VehicleQuery(db, new List<Guid> { site.Id }, null, null).FirstAsync(x => x.Id == vehicle.Id, ct);
+        var dto = await VehicleQuery(db, new List<Guid> { site.Id }, null, null, vehicle.Id).FirstAsync(ct);
         return Results.Created($"/api/v1/vehicles/{vehicle.Id}", dto);
     }
 
@@ -351,7 +352,7 @@ public static class MasterDataEndpoints
         AuditWriter.Add(db, access, http, "vehicle.update", "Vehicle", v.Id, v.Version, v.OrganizationId, v.SiteId);
         var failed = await Saving.TrySaveAsync(db, ct);
         if (failed is not null) return failed;
-        return Results.Ok(await VehicleQuery(db, new List<Guid> { v.SiteId }, null, null).FirstAsync(x => x.Id == id, ct));
+        return Results.Ok(await VehicleQuery(db, new List<Guid> { v.SiteId }, null, null, id).FirstAsync(ct));
     }
 
     private static Task<IResult> DeactivateVehicle(Guid id, StatusChange body, ClaimsPrincipal user,
@@ -387,13 +388,13 @@ public static class MasterDataEndpoints
             v.Version, v.OrganizationId, v.SiteId, body.Reason!.Trim());
         var failed = await Saving.TrySaveAsync(db, ct);
         if (failed is not null) return failed;
-        return Results.Ok(await VehicleQuery(db, new List<Guid> { v.SiteId }, null, null).FirstAsync(x => x.Id == id, ct));
+        return Results.Ok(await VehicleQuery(db, new List<Guid> { v.SiteId }, null, null, id).FirstAsync(ct));
     }
 
     // ------------------------------------------------------------------ drivers
 
     private static IQueryable<DriverDto> DriverQuery(LogisticsDbContext db, List<Guid> readSiteIds,
-        List<Guid> ownSiteIds, Guid userId, Guid? siteId, bool? active)
+        List<Guid> ownSiteIds, Guid userId, Guid? siteId, bool? active, Guid? id = null)
     {
         // Auditors/planners/admins see drivers of their sites.
         // A restricted driver sees ONLY the driver record linked to their own sign-in.
@@ -402,6 +403,7 @@ public static class MasterDataEndpoints
             (ownSiteIds.Contains(d.SiteId) && d.UserAccountId == userId));
         if (siteId is Guid sid) q = q.Where(d => d.SiteId == sid);
         if (active is bool a) q = q.Where(d => d.IsActive == a);
+        if (id is Guid did) q = q.Where(d => d.Id == did);   // filter BEFORE projecting to the DTO
         return from d in q
                join s in db.Sites on d.SiteId equals s.Id
                orderby s.Code, d.Code
@@ -458,7 +460,7 @@ public static class MasterDataEndpoints
             return grant.Role == Roles.RestrictedDriver ? Problems.NotFound() : Problems.Forbidden();
 
         var siteIds = new List<Guid> { d.SiteId };
-        return Results.Ok(await DriverQuery(db, siteIds, siteIds, access.UserId, null, null).FirstAsync(x => x.Id == id, ct));
+        return Results.Ok(await DriverQuery(db, siteIds, siteIds, access.UserId, null, null, id).FirstAsync(ct));
     }
 
     private static async Task<IResult> PostDriver(DriverCreate body, ClaimsPrincipal user, AccessResolver resolver,
@@ -492,7 +494,7 @@ public static class MasterDataEndpoints
         if (failed is not null) return failed;
 
         var ids = new List<Guid> { site.Id };
-        var dto = await DriverQuery(db, ids, ids, access.UserId, null, null).FirstAsync(x => x.Id == driver.Id, ct);
+        var dto = await DriverQuery(db, ids, ids, access.UserId, null, null, driver.Id).FirstAsync(ct);
         return Results.Created($"/api/v1/drivers/{driver.Id}", dto);
     }
 
@@ -523,7 +525,7 @@ public static class MasterDataEndpoints
         if (failed is not null) return failed;
 
         var ids = new List<Guid> { d.SiteId };
-        return Results.Ok(await DriverQuery(db, ids, ids, access.UserId, null, null).FirstAsync(x => x.Id == id, ct));
+        return Results.Ok(await DriverQuery(db, ids, ids, access.UserId, null, null, id).FirstAsync(ct));
     }
 
     private static Task<IResult> DeactivateDriver(Guid id, StatusChange body, ClaimsPrincipal user,
@@ -561,6 +563,6 @@ public static class MasterDataEndpoints
         if (failed is not null) return failed;
 
         var ids = new List<Guid> { d.SiteId };
-        return Results.Ok(await DriverQuery(db, ids, ids, access.UserId, null, null).FirstAsync(x => x.Id == id, ct));
+        return Results.Ok(await DriverQuery(db, ids, ids, access.UserId, null, null, id).FirstAsync(ct));
     }
 }
