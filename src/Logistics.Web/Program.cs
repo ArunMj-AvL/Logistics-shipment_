@@ -13,6 +13,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using Logistics.Web.Api;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -57,7 +58,8 @@ builder.Services
 builder.Services.AddAuthorization();
 builder.Services.AddScoped<AccessResolver>();
 
-builder.Services.AddHealthChecks();
+builder.Services.AddHealthChecks()
+    .AddDbContextCheck<LogisticsDbContext>("database", tags: new[] { "ready" });
 
 var app = builder.Build();
 
@@ -80,7 +82,9 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 // P00 contracts. Unchanged.
-app.MapHealthChecks("/health/live");
+// Liveness must NOT depend on the database (P00 contract). Readiness checks it.
+app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
+app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = r => r.Tags.Contains("ready") });
 app.MapGet("/api/v1/platform", () => TypedResults.Ok(new
 {
     product = "Transport & Logistics Management",

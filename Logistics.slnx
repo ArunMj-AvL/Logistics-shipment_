@@ -3,4 +3,7 @@
     <Project Path="src/Logistics.Core/Logistics.Core.csproj" />
     <Project Path="src/Logistics.Web/Logistics.Web.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Logistics.Tests/Logistics.Tests.csproj" />
+  </Folder>
 </Solution>
