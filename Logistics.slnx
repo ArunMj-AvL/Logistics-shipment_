@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Logistics.Core/Logistics.Core.csproj" />
     <Project Path="src/Logistics.Web/Logistics.Web.csproj" />
   </Folder>
 </Solution>
