@@ -1,0 +1,9 @@
+Edits to src/Logistics.Web/Program.cs (3 small additions, nothing else changes):
+1. add at the top with the other using lines:
+     using Logistics.Web.Intake;
+2. directly after the line   var app = builder.Build();   add:
+     _ = IntakeLimits.From(app.Configuration);   // fail at start if an Intake limit is invalid
+3. directly after the line   await DevSeeder.SeedAsync(db, seedPassword);   add:
+     await IntakeSeeder.SeedAsync(db);
+4. directly after the line   app.MapAdministration();   add:
+     app.MapIntake();

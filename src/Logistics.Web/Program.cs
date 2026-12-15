@@ -14,6 +14,7 @@ using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using Logistics.Web.Api;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Logistics.Web.Intake;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -62,6 +63,7 @@ builder.Services.AddHealthChecks()
     .AddDbContextCheck<LogisticsDbContext>("database", tags: new[] { "ready" });
 
 var app = builder.Build();
+_ = IntakeLimits.From(app.Configuration);
 
 // Synthetic data only in Development and Testing, and only when a seed password is provided.
 var isDevOrTest = app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Testing");
@@ -73,6 +75,7 @@ if (isDevOrTest)
         using var scope = app.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<LogisticsDbContext>();
         await DevSeeder.SeedAsync(db, seedPassword);
+        await IntakeSeeder.SeedAsync(db);
     }
 }
 
@@ -152,6 +155,7 @@ app.MapGet("/api/v1/me", async (ClaimsPrincipal principal, AccessResolver resolv
 
 app.MapMasterData();
 app.MapAdministration();
+app.MapIntake();
 app.Run();
 
 public sealed class DatabaseSettings
