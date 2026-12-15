@@ -19,6 +19,15 @@ public class LogisticsDbContext : DbContext
     public DbSet<OperatingCalendar> OperatingCalendars => Set<OperatingCalendar>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
 
+    // P02
+    public DbSet<SourceConnection> SourceConnections => Set<SourceConnection>();
+    public DbSet<UnitMapping> UnitMappings => Set<UnitMapping>();
+    public DbSet<Shipment> Shipments => Set<Shipment>();
+    public DbSet<ShipmentLine> ShipmentLines => Set<ShipmentLine>();
+    public DbSet<ShipmentRevision> ShipmentRevisions => Set<ShipmentRevision>();
+    public DbSet<ShipmentImport> ShipmentImports => Set<ShipmentImport>();
+    public DbSet<ShipmentImportItem> ShipmentImportItems => Set<ShipmentImportItem>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Organization>(e =>
@@ -147,6 +156,143 @@ public class LogisticsDbContext : DbContext
             e.Property(x => x.CorrelationId).HasMaxLength(100).IsRequired();
             e.HasIndex(x => new { x.OrganizationId, x.Id });
             e.HasIndex(x => new { x.EntityType, x.EntityId });
+        });
+
+        // ------------------------------------------------------------------ P02: shipment intake
+
+        modelBuilder.Entity<SourceConnection>(e =>
+        {
+            e.ToTable("source_connections");
+            e.HasKey(x => x.Id);
+            e.HasAlternateKey(x => new { x.Id, x.OrganizationId });
+            e.Property(x => x.Code).HasMaxLength(50).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(200).IsRequired();
+            e.Property(x => x.Kind).HasMaxLength(20).IsRequired();
+            e.Property(x => x.Version).IsConcurrencyToken();
+            e.HasIndex(x => new { x.OrganizationId, x.Code }).IsUnique();
+            e.HasOne<Organization>().WithMany()
+                .HasForeignKey(x => x.OrganizationId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<UnitMapping>(e =>
+        {
+            e.ToTable("unit_mappings");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.SourceUnit).HasMaxLength(20).IsRequired();
+            e.Property(x => x.BaseUnit).HasMaxLength(20).IsRequired();
+            e.HasIndex(x => new { x.ConnectionId, x.SourceUnit }).IsUnique();
+            e.HasOne<SourceConnection>().WithMany()
+                .HasForeignKey(x => new { x.ConnectionId, x.OrganizationId })
+                .HasPrincipalKey(x => new { x.Id, x.OrganizationId })
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<ShipmentImport>(e =>
+        {
+            e.ToTable("shipment_imports");
+            e.HasKey(x => x.Id);
+            e.HasAlternateKey(x => new { x.Id, x.OrganizationId });
+            e.Property(x => x.Channel).HasMaxLength(20).IsRequired();
+            e.Property(x => x.FileName).HasMaxLength(260);
+            e.Property(x => x.FileSha256).HasMaxLength(64);
+            e.Property(x => x.SubmittedByUserName).HasMaxLength(100).IsRequired();
+            e.Property(x => x.Status).HasMaxLength(20).IsRequired();
+            e.Property(x => x.RejectReason).HasMaxLength(100);
+            e.Property(x => x.RejectDetail).HasMaxLength(500);
+            e.Property(x => x.CorrelationId).HasMaxLength(100).IsRequired();
+            e.HasIndex(x => new { x.OrganizationId, x.SubmittedAt });
+            e.HasOne<SourceConnection>().WithMany()
+                .HasForeignKey(x => new { x.ConnectionId, x.OrganizationId })
+                .HasPrincipalKey(x => new { x.Id, x.OrganizationId })
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<Shipment>(e =>
+        {
+            e.ToTable("shipments");
+            e.HasKey(x => x.Id);
+            e.HasAlternateKey(x => new { x.Id, x.OrganizationId });
+            e.Property(x => x.ExternalShipmentId).HasMaxLength(100).IsRequired();
+            e.Property(x => x.DestinationRef).HasMaxLength(100).IsRequired();
+            e.Property(x => x.Status).HasMaxLength(20).IsRequired();
+            e.Property(x => x.CurrentSourceRevision).HasMaxLength(40).IsRequired();
+            e.Property(x => x.WindowTimeZone).HasMaxLength(64).IsRequired();
+            e.Property(x => x.Version).IsConcurrencyToken();
+            // One shipment per tenant + connection + external shipment id. The database enforces it, so a race cannot duplicate demand.
+            e.HasIndex(x => new { x.OrganizationId, x.ConnectionId, x.ExternalShipmentId }).IsUnique();
+            e.HasIndex(x => new { x.OrganizationId, x.OriginSiteId, x.Status });
+            e.HasOne<Site>().WithMany()
+                .HasForeignKey(x => new { x.OriginSiteId, x.OrganizationId })
+                .HasPrincipalKey(x => new { x.Id, x.OrganizationId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<SourceConnection>().WithMany()
+                .HasForeignKey(x => new { x.ConnectionId, x.OrganizationId })
+                .HasPrincipalKey(x => new { x.Id, x.OrganizationId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasMany(x => x.Lines).WithOne()
+                .HasForeignKey(x => new { x.ShipmentId, x.OrganizationId })
+                .HasPrincipalKey(x => new { x.Id, x.OrganizationId })
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ShipmentLine>(e =>
+        {
+            e.ToTable("shipment_lines");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.ExternalLineId).HasMaxLength(100).IsRequired();
+            e.Property(x => x.Quantity).HasPrecision(18, 3);
+            e.Property(x => x.OriginalQuantity).HasPrecision(18, 3);
+            e.Property(x => x.Unit).HasMaxLength(20).IsRequired();
+            e.HasIndex(x => new { x.ShipmentId, x.ExternalLineId }).IsUnique();
+        });
+
+        modelBuilder.Entity<ShipmentRevision>(e =>
+        {
+            e.ToTable("shipment_revisions");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.ExternalShipmentId).HasMaxLength(100).IsRequired();
+            e.Property(x => x.SourceRevision).HasMaxLength(40).IsRequired();
+            e.Property(x => x.PayloadFingerprint).HasMaxLength(64).IsRequired();
+            e.Property(x => x.SourceMessageId).HasMaxLength(200);
+            e.Property(x => x.DestinationRef).HasMaxLength(100).IsRequired();
+            e.Property(x => x.WindowTimeZone).HasMaxLength(64).IsRequired();
+            e.Property(x => x.LinesJson).HasColumnType("text");
+            e.Property(x => x.ChangeReason).HasMaxLength(500);
+            e.Property(x => x.ChangeSummaryJson).HasColumnType("text");
+            // One applied revision per order number per shipment.
+            e.HasIndex(x => new { x.ShipmentId, x.RevisionOrder }).IsUnique();
+            e.HasIndex(x => x.ImportId);
+            e.HasOne<Shipment>().WithMany()
+                .HasForeignKey(x => new { x.ShipmentId, x.OrganizationId })
+                .HasPrincipalKey(x => new { x.Id, x.OrganizationId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<ShipmentImport>().WithMany()
+                .HasForeignKey(x => new { x.ImportId, x.OrganizationId })
+                .HasPrincipalKey(x => new { x.Id, x.OrganizationId })
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<ShipmentImportItem>(e =>
+        {
+            e.ToTable("shipment_import_items");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.ExternalShipmentId).HasMaxLength(100).IsRequired();
+            e.Property(x => x.SourceRevision).HasMaxLength(40).IsRequired();
+            e.Property(x => x.Rows).HasMaxLength(200).IsRequired();
+            e.Property(x => x.Outcome).HasMaxLength(30).IsRequired();
+            e.Property(x => x.ReasonsJson).HasColumnType("text");
+            e.Property(x => x.PayloadFingerprint).HasMaxLength(64);
+            e.Property(x => x.ReviewState).HasMaxLength(20).IsRequired();
+            e.Property(x => x.ReviewNote).HasMaxLength(500);
+            e.Property(x => x.ReviewedByUserName).HasMaxLength(100);
+            e.Property(x => x.Version).IsConcurrencyToken();
+            e.HasIndex(x => x.ImportId);
+            e.HasIndex(x => new { x.OrganizationId, x.Outcome, x.ReviewState });
+            e.HasOne<ShipmentImport>().WithMany()
+                .HasForeignKey(x => new { x.ImportId, x.OrganizationId })
+                .HasPrincipalKey(x => new { x.Id, x.OrganizationId })
+                .OnDelete(DeleteBehavior.Restrict);
         });
     }
 }
