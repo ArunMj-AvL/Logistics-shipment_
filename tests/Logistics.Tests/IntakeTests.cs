@@ -432,7 +432,7 @@ public class IntakeTests(ApiFactory factory)
         var wrong = await ItemOf(await adminB.PostJson("/api/v1/shipments", Manual(Ext(), site: "NORTH-DC")), "MappingRequired", HttpStatusCode.BadRequest);
         Assert.Equal("ORIGIN_SITE_UNRESOLVED", FirstReason(wrong));
         await ItemOf(await adminB.PostJson("/api/v1/shipments", Manual(ext, site: "CB-HUB")), "Created", HttpStatusCode.Created);
-        Assert.Equal(1, (await ShipmentsByExt(admin, ext)).Count);   // A still sees only its own
+        Assert.Single(await ShipmentsByExt(admin, ext));   // A still sees only its own
     }
 
     [Fact]
